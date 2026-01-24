@@ -82,74 +82,110 @@ def get_sales(zid, start_date):
     return df
 
 
+
 # === 8. Fetch MO Cost (Last 30 Days) ===
 def get_mo_details(zid, start_date):
-    """Get MO cost for items produced in last 30 days."""
+    """Get MO cost for items produced in last 30 days using aggregate-first logic."""
     query = text("""
         SELECT
-            moord.xitem,
-            SUM((moodt.xqty * moodt.xrate) / NULLIF(moord.xqtyprd, 0)) AS mo_cost,
-            moord.xqtyprd AS mo_qty
-        FROM moord
-        JOIN moodt ON moord.xmoord = moodt.xmoord
-        WHERE moord.zid = :zid
-          AND moodt.zid = :zid
-          AND moord.xdatemo >= :start_date
-        GROUP BY moord.xitem, moord.xmoord, moord.xqtyprd
-        ORDER BY moord.xitem
+            m.xitem,
+            -- Sum the total material cost first, then divide by qty produced
+            (costs.total_material_cost / NULLIF(m.xqtyprd, 0)) AS mo_cost,
+            m.xqtyprd AS mo_qty,
+            m.xmoord,
+            m.xdatemo
+        FROM moord m
+        JOIN (
+            -- Subquery calculates the exact material total for each MO
+            SELECT 
+                xmoord, 
+                zid, 
+                SUM(xqty * xrate) AS total_material_cost
+            FROM moodt
+            WHERE zid = :zid
+            GROUP BY xmoord, zid
+        ) costs ON m.xmoord = costs.xmoord AND m.zid = costs.zid
+        WHERE m.zid = :zid
+          AND m.xdatemo >= :start_date
+        ORDER BY m.xitem, m.xdatemo DESC
     """)
+    
     df = pd.read_sql(query, engine, params={'zid': zid, 'start_date': start_date})
+    
     if not df.empty:
-        df['mo_cost'] = df['mo_cost'].round(2)
+        # Ensure we are using floats for the rounding
+        df['mo_cost'] = df['mo_cost'].astype(float).round(2)
+        
     return df
-
 
 # === 9. Fetch Last MO Cost (For Items Not Made Recently) ===
 def get_last_mo_cost(zid, items):
-    """Get latest MO cost for items not produced in last 30 days."""
+    """Get latest MO cost for items using aggregate-first logic to avoid row duplication."""
     if not items:
         return pd.DataFrame(columns=['xitem', 'mo_cost', 'mo_qty'])
+    
+    # We use a Subquery (costs) to sum moodt values first.
+    # Then join to moord to get the production quantity (xqtyprd) and date (xdatemo).
     query = text("""
-        SELECT
-            moord.xitem,
-            SUM((moodt.xqty * moodt.xrate) / NULLIF(moord.xqtyprd, 0)) AS mo_cost,
-            moord.xqtyprd AS mo_qty
-        FROM moord
-        JOIN moodt ON moord.xmoord = moodt.xmoord
-        WHERE moord.zid = :zid
-          AND moord.xitem IN :items
-        GROUP BY moord.xitem, moord.xmoord, moord.xqtyprd
-        ORDER BY moord.xitem DESC
+        SELECT 
+            m.xitem,
+            m.xdatemo,
+            (costs.total_material_cost / NULLIF(m.xqtyprd, 0)) AS mo_cost,
+            m.xqtyprd AS mo_qty
+        FROM moord m
+        JOIN (
+            SELECT 
+                xmoord, 
+                zid, 
+                SUM(xqty * xrate) AS total_material_cost
+            FROM moodt
+            WHERE zid = :zid
+            GROUP BY xmoord, zid
+        ) costs ON m.xmoord = costs.xmoord AND m.zid = costs.zid
+        WHERE m.zid = :zid
+          AND m.xitem IN :items
+        ORDER BY m.xdatemo DESC
     """)
+    
     df = pd.read_sql(query, engine, params={'zid': zid, 'items': tuple(items)})
+    
     if not df.empty:
+        # Sort by date descending (already done in SQL, but good to ensure)
+        df = df.sort_values('xdatemo', ascending=False)
+        # Drop older entries for the same item, keeping the most recent date
         df = df.drop_duplicates(subset='xitem', keep='first')
-        df['mo_cost'] = df['mo_cost'].round(2)
-    return df[['xitem', 'mo_cost', 'mo_qty']] if not df.empty else pd.DataFrame(columns=['xitem', 'mo_cost', 'mo_qty'])
-
-
+        # Round the final calculated unit cost
+        df['mo_cost'] = df['mo_cost'].astype(float).round(2)
+        
+    return df[['xitem', 'mo_cost', 'mo_qty']]
+# === 10. Fetch GRN Cost (For Trading Items) ===
 # === 10. Fetch GRN Cost (For Trading Items) ===
 def get_grn_cost(zid, items, start_date):
-    """Get average purchase cost from GRN for trading items."""
+    """Get weighted average purchase cost from GRN for trading items."""
     if not items:
         return pd.DataFrame(columns=['xitem', 'mo_cost', 'mo_qty'])
+    
     query = text("""
         SELECT
             xitem,
-            SUM(xval) / NULLIF(SUM(xqty), 0) AS mo_cost,
+            -- Weighted average: Total Value / Total Quantity
+            SUM(CAST(xval AS NUMERIC)) / NULLIF(SUM(CAST(xqty AS NUMERIC)), 0) AS mo_cost,
             SUM(xqty) AS mo_qty
         FROM imtrn
         WHERE zid = :zid
           AND xitem IN :items
           AND xdate >= :start_date
-          AND xdocnum LIKE '%%GRN%%'
+          -- Using a more standard pattern for GRN filtering
+          AND xdocnum LIKE 'GRN%' 
         GROUP BY xitem
     """)
+    
     df = pd.read_sql(query, engine, params={'zid': zid, 'items': tuple(items), 'start_date': start_date})
+    
     if not df.empty:
-        df['mo_cost'] = df['mo_cost'].round(2)
+        df['mo_cost'] = df['mo_cost'].astype(float).round(2)
+        
     return df
-
 
 # === 11. Data Pipeline ===
 print("📊 Fetching sales data...")
@@ -182,7 +218,7 @@ df_trading = df_with_last_mo[df_with_last_mo['mo_cost'].isna()].copy()
 
 # Known trading items
 # === 11.5 Known trading items & GRN cost ===
-TRADING_ITEMS = ("FZ000023", "FZ000024", "FZ000179")
+TRADING_ITEMS = ("FZ000023", "FZ000024", "FZ000179", "FZ000211", "FZ000216")
 df_trading_cost = get_grn_cost(ZID, TRADING_ITEMS, THIRTY_DAYS_AGO)
 
 # Ensure GRN cost has required columns
@@ -195,6 +231,11 @@ df_trading_cost = df_trading_cost[['xitem', 'mo_cost', 'mo_qty']]
 
 # Merge with trading items
 df_trading_final = pd.merge(df_trading, df_trading_cost, on='xitem', how='left')
+
+# Drop original MO cost x or y columns if they exist
+df_trading_final.drop(columns=['mo_cost_x', 'mo_qty_x'], inplace=True, errors='ignore')
+df_trading_final.rename(columns={'mo_cost_y': 'mo_cost', 'mo_qty_y': 'mo_qty'}, inplace=True)
+
 
 # Guarantee mo_cost and mo_qty exist
 for col in ['mo_cost', 'mo_qty']:

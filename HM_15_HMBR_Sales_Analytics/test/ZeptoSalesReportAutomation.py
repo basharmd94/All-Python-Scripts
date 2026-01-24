@@ -10,6 +10,33 @@ from email.mime.text import MIMEText
 from email.mime.base import MIMEBase
 from email import encoders
 
+# Helpers to safely compute extrema and averages
+def format_extrema(series: pd.Series, kind: str = "max"):
+    if series is None:
+        return ["N/A", 0]
+    s = series.dropna()
+    if s.empty:
+        return ["N/A", 0]
+    if kind == "max":
+        idx = s.idxmax()
+        val = s.max()
+    else:
+        idx = s.idxmin()
+        val = s.min()
+    if isinstance(idx, tuple):
+        idx_list = list(idx)
+    else:
+        idx_list = [idx]
+    return idx_list + [val]
+
+def safe_mean_numeric(series: pd.Series, ndigits: int = 2):
+    if series is None or series.size == 0:
+        return 0
+    m = series.mean()
+    if pd.isna(m):
+        return 0
+    return round(float(m), ndigits)
+
 def create_prmst(zid):
     engine = create_engine('postgresql://postgres:postgres@localhost:5432/da')
     df_prmst = pd.read_sql("select xemp,xname from prmst where zid = '%s'" % (zid), con = engine)
@@ -165,209 +192,101 @@ infoDictMonthly['Month'] = thisMonth
 
 #salesman current month gross
 gs = df_month.groupby(['xsp','xname']).sum()[['xfinallineamt']]
-#highest grossing salesman
-hgsList = list(gs['xfinallineamt'].idxmax())
-hgsList.append(gs['xfinallineamt'].max())
-infoDictMonthly['Salesman with Highest Gross Sales'] = hgsList
+infoDictMonthly['Salesman with Highest Gross Sales'] = format_extrema(gs['xfinallineamt'], 'max')
 
-#Lowest grossing salesman
-lgsList = list(gs['xfinallineamt'].idxmin())
-lgsList.append(gs['xfinallineamt'].min())
-infoDictMonthly['Salesman with Lowest Gross Sales'] = lgsList
+infoDictMonthly['Salesman with Lowest Gross Sales'] = format_extrema(gs['xfinallineamt'], 'min')
 
 #Area current Month Gross
 ga = df_month.groupby(['xdiv']).sum()[['xfinallineamt']]
+infoDictMonthly['Area with Highest Gross Sales'] = format_extrema(ga['xfinallineamt'], 'max')
 
-#Highest grossing Area
-hgaList = [ga['xfinallineamt'].idxmax()]
-hgaList.append(ga['xfinallineamt'].max())
-infoDictMonthly['Area with Highest Gross Sales'] = hgaList
-
-#Lowest Grossing Area
-lgaList = [ga['xfinallineamt'].idxmin()]
-lgaList.append(ga['xfinallineamt'].min())
-infoDictMonthly['Area with Lowest Gross Sales'] = lgaList
+infoDictMonthly['Area with Lowest Gross Sales'] = format_extrema(ga['xfinallineamt'], 'min')
 
 #customer current month gross
 gc = df_month.groupby(['xcus','xshort','xdiv']).sum()[['xfinallineamt']]
+infoDictMonthly['Customer with Highest Gross Sales'] = format_extrema(gc['xfinallineamt'], 'max')
 
-#highest grossing customer
-hgcList = list(gc['xfinallineamt'].idxmax())
-hgcList.append(gc['xfinallineamt'].max())
-infoDictMonthly['Customer with Highest Gross Sales'] = hgcList
-
-#lowest grossing customer
-lgcList = list(gc['xfinallineamt'].idxmin())
-lgcList.append(gc['xfinallineamt'].min())
-infoDictMonthly['Customer with Lowest Gross Sales'] = lgcList
+infoDictMonthly['Customer with Lowest Gross Sales'] = format_extrema(gc['xfinallineamt'], 'min')
 
 #item current month gross
 gi = df_month.groupby(['xitem','xdesc'])[['xfinallineamt']].sum()
+infoDictMonthly['Item with Highest Gross Sales'] = format_extrema(gi['xfinallineamt'], 'max')
 
-#highest grossing item
-hgiList = list(gi['xfinallineamt'].idxmax())
-hgiList.append(gi['xfinallineamt'].max())
-infoDictMonthly['Item with Highest Gross Sales'] = hgiList
-
-#Lowest Grossing Item
-lgiList = list(gi['xfinallineamt'].idxmin())
-lgiList.append(gi['xfinallineamt'].min())
-infoDictMonthly['Item with Lowest Gross Sales'] = lgiList
+infoDictMonthly['Item with Lowest Gross Sales'] = format_extrema(gi['xfinallineamt'], 'min')
 
 #salesman current month unit sold
 uss = df_month.groupby(['xsp','xname']).sum()[['xfinalqtydel']]
+infoDictMonthly['Salesman with Highest Unit Sold'] = format_extrema(uss['xfinalqtydel'], 'max')
 
-#highest unit selling salesman
-hussList = list(uss['xfinalqtydel'].idxmax())
-hussList.append(uss['xfinalqtydel'].max())
-infoDictMonthly['Salesman with Highest Unit Sold'] = hussList
-
-#Lowest unit selling salesman
-lussList = list(uss['xfinalqtydel'].idxmin())
-lussList.append(uss['xfinalqtydel'].min())
-infoDictMonthly['Salesman with Lowest Unit Sold'] = lussList
+infoDictMonthly['Salesman with Lowest Unit Sold'] = format_extrema(uss['xfinalqtydel'], 'min')
 
 #Area unit sold
 usa = df_month.groupby(['xdiv']).sum()[['xfinalqtydel']]
+infoDictMonthly['Area with Highest Unit Sold'] = format_extrema(usa['xfinalqtydel'], 'max')
 
-#Highest unit sold Area
-husaList = [usa['xfinalqtydel'].idxmax()]
-husaList.append(usa['xfinalqtydel'].max())
-infoDictMonthly['Area with Highest Unit Sold'] = husaList
-
-#Lowest Unit Selling Area
-lusaList = [usa['xfinalqtydel'].idxmin()]
-lusaList.append(usa['xfinalqtydel'].min())
-infoDictMonthly['Area with Lowest Unit Sold'] = lusaList
+infoDictMonthly['Area with Lowest Unit Sold'] = format_extrema(usa['xfinalqtydel'], 'min')
 
 #customer unit sold this month
 usc = df_month.groupby(['xcus','xshort','xdiv']).sum()[['xfinalqtydel']]
+infoDictMonthly['Customer who bought Highest Units'] = format_extrema(usc['xfinalqtydel'], 'max')
 
-#highest unit sold to customer
-huscList = list(usc['xfinalqtydel'].idxmax())
-huscList.append(usc['xfinalqtydel'].max())
-infoDictMonthly['Customer who bought Highest Units'] = huscList
-
-#lowest unit sold to customer
-luscList = list(usc['xfinalqtydel'].idxmin())
-luscList.append(usc['xfinalqtydel'].min())
-infoDictMonthly['Customer who bought Lowest Units'] = luscList
+infoDictMonthly['Customer who bought Lowest Units'] = format_extrema(usc['xfinalqtydel'], 'min')
 
 #item current month unit sold
 usi = df_month.groupby(['xitem','xdesc'])[['xfinalqtydel']].sum()
+infoDictMonthly['Item which had the Highest Units Sold'] = format_extrema(usi['xfinalqtydel'], 'max')
 
-#highest unit sold item
-husiList = list(usi['xfinalqtydel'].idxmax())
-husiList.append(usi['xfinalqtydel'].max())
-infoDictMonthly['Item which had the Highest Units Sold'] = husiList
-
-#Lowest unit sold Item
-lusiList = list(usi['xfinalqtydel'].idxmin())
-lusiList.append(usi['xfinalqtydel'].min())
-infoDictMonthly['Item which had the Lowest Units Sold'] = lusiList
+infoDictMonthly['Item which had the Lowest Units Sold'] = format_extrema(usi['xfinalqtydel'], 'min')
 
 #Order number per salesman
 ocs = df_month.groupby(['xsp','xname'])['xordernum'].nunique().to_frame()
+infoDictMonthly['Salesman with the Highest Number of Orders'] = format_extrema(ocs['xordernum'], 'max')
 
-#Highest Order Number of Salesman
-hoscList = list(ocs['xordernum'].idxmax())
-hoscList.append(ocs['xordernum'].max())
-infoDictMonthly['Salesman with the Highest Number of Orders'] = hoscList
+infoDictMonthly['Salesman with the Lowest Number of Orders'] = format_extrema(ocs['xordernum'], 'min')
 
-#Lowest Order Number of salesman
-loscList = list(ocs['xordernum'].idxmin())
-loscList.append(ocs['xordernum'].min())
-infoDictMonthly['Salesman with the Lowest Number of Orders'] = loscList
-
-#Average order number of Salesman
-infoDictMonthly['Average Order Per Salesman'] = np.around(ocs['xordernum'].mean(),decimals=2)
+infoDictMonthly['Average Order Per Salesman'] = safe_mean_numeric(ocs['xordernum'], 2)
 
 #Order number per customer
 occ = df_month.groupby(['xcus','xshort'])['xordernum'].nunique().to_frame()
+infoDictMonthly['Customer who gave the Highest number of Orders'] = format_extrema(occ['xordernum'], 'max')
 
-#Highest Order Number of Customer
-hoccList = list(occ['xordernum'].idxmax())
-hoccList.append(occ['xordernum'].max())
-infoDictMonthly['Customer who gave the Highest number of Orders'] = hoccList
+infoDictMonthly['Customer who gave the Lowest number of Orders'] = format_extrema(occ['xordernum'], 'min')
 
-#Lowest Order Number of Customer
-loccList = list(occ['xordernum'].idxmin())
-loccList.append(occ['xordernum'].min())
-infoDictMonthly['Customer who gave the Lowest number of Orders'] = loccList
-
-#Average order number of Customer
-infoDictMonthly['Average Order Per Customer'] = np.around(occ['xordernum'].mean(),decimals=2)
+infoDictMonthly['Average Order Per Customer'] = safe_mean_numeric(occ['xordernum'], 2)
 
 #Order number per Area
 oca = df_month.groupby(['xdiv'])['xordernum'].nunique().to_frame()
+infoDictMonthly['Area with the Highest Number of Orders'] = format_extrema(oca['xordernum'], 'max')
 
-#Highest Order Number of Area
-hocaList = [oca['xordernum'].idxmax()]
-hocaList.append(oca['xordernum'].max())
-infoDictMonthly['Area with the Highest Number of Orders'] = hocaList
+infoDictMonthly['Area with the Lowest Number of Orders'] = format_extrema(oca['xordernum'], 'min')
 
-#Lowest Order Number of Area
-locaList = [oca['xordernum'].idxmin()]
-locaList.append(oca['xordernum'].min())
-infoDictMonthly['Area with the Lowest Number of Orders'] = locaList
-
-#Average order number of Area
-infoDictMonthly['Average Order Per Area'] = np.around(oca['xordernum'].mean(), decimals=2)
+infoDictMonthly['Average Order Per Area'] = safe_mean_numeric(oca['xordernum'], 2)
 
 #Order number per Item
 oci = df_month.groupby(['xitem','xdesc'])['xordernum'].nunique().to_frame()
+infoDictMonthly['Items with the Highest Number of Orders'] = format_extrema(oci['xordernum'], 'max')
 
-#Highest Order Number of Item
-hociList = list(oci['xordernum'].idxmax())
-hociList.append(oci['xordernum'].max())
-infoDictMonthly['Items with the Highest Number of Orders'] = hociList
+infoDictMonthly['Item with the Lowest Number of Orders'] = format_extrema(oci['xordernum'], 'min')
 
-#Lowest Order Number of Item
-lociList = list(oci['xordernum'].idxmin())
-lociList.append(oci['xordernum'].min())
-infoDictMonthly['Item with the Lowest Number of Orders'] = lociList
-
-#Average order number of Item
-infoDictMonthly['Average Order Per Item'] = np.around(oci['xordernum'].mean(), decimals=2)
+infoDictMonthly['Average Order Per Item'] = safe_mean_numeric(oci['xordernum'], 2)
 
 #Customer count in current month per area
 cca = df_month.groupby(['xdiv'])['xcus'].nunique().to_frame()
+infoDictMonthly['Area with the Highest Number of Customers'] = format_extrema(cca['xcus'], 'max')
 
-#highest customer count Area
-hccaList = [cca['xcus'].idxmax()]
-hccaList.append(cca['xcus'].max())
-infoDictMonthly['Area with the Highest Number of Customers'] = hccaList
-
-#Lowest Customer Count Area
-lccaList = [cca['xcus'].idxmin()]
-lccaList.append(cca['xcus'].min())
-infoDictMonthly['Area with the Lowest Number of Customers'] = lccaList
+infoDictMonthly['Area with the Lowest Number of Customers'] = format_extrema(cca['xcus'], 'min')
 
 #Customer count in current month per Salesman
 ccs = df_month.groupby(['xsp','xname'])['xcus'].nunique().to_frame()
+infoDictMonthly['Salesman with the Highest Number of Customers'] = format_extrema(ccs['xcus'], 'max')
 
-#highest customer count per Salesman
-hccsList = [ccs['xcus'].idxmax()]
-hccsList.append(ccs['xcus'].max())
-infoDictMonthly['Salesman with the Highest Number of Customers'] = hccsList
-
-#Lowest Customer Count Salesman
-lccsList = [ccs['xcus'].idxmin()]
-lccsList.append(ccs['xcus'].min())
-infoDictMonthly['Salesman with the Lowest Number of Customers'] = lccsList
+infoDictMonthly['Salesman with the Lowest Number of Customers'] = format_extrema(ccs['xcus'], 'min')
 
 #Customer count in current month per item
 cci = df_month.groupby(['xitem','xdesc'])['xcus'].nunique().to_frame()
+infoDictMonthly['Items that were Distributed the Most'] = format_extrema(cci['xcus'], 'max')
 
-#highest customer count per Item
-hcciList = [cci['xcus'].idxmax()]
-hcciList.append(cci['xcus'].max())
-infoDictMonthly['Items that were Distributed the Most'] = hcciList
-
-#Lowest Customer Count Item
-lcciList = [cci['xcus'].idxmin()]
-lcciList.append(cci['xcus'].min())
-infoDictMonthly['Items that were Distributed the Least'] = lcciList
+infoDictMonthly['Items that were Distributed the Least'] = format_extrema(cci['xcus'], 'min')
 
 #Total Number of Orders within the Month
 infoDictMonthly['Total Number of Orders'] = len(df_month['xordernum'].unique())
