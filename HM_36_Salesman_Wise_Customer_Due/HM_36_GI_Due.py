@@ -947,6 +947,20 @@ report_df = report_df[cols]
 # Step 2: Drop xcity and xstate
 report_df = report_df.drop(['xcity', 'xstate'], axis=1)
 
+# ==========================================================
+# 8.2. get missing customers which is exist in report_df but not in report_cc_with_names
+# ==========================================================
+
+# customers present in report_cc_with_names
+existing_customers = report_cc_with_names["xsub"].unique()
+
+missing_customers_df = report_df[
+    ~report_df.set_index(["Customer Code", "Salesman Code"]).index.isin(
+        report_cc_with_names.set_index(["xsub", "xsp"]).index
+    )
+].reset_index(drop=True)
+
+
 
 # ==========================================================
 # 9. EXPORT & EMAIL
@@ -957,7 +971,7 @@ main_due_report.to_excel("HM_36_GI_main_due_report.xlsx", index=False)
 df_clean.to_excel("HM_36_GI_df_clean.xlsx", index=False)
 report_df.to_excel("HM_36_GI_report_df.xlsx", index=False)
 report_cc_with_names.to_excel("HM_36_GI_report_cc_with_names.xlsx", index=False)
-
+missing_customers_df.to_excel("HM_36_GI_missing_customers.xlsx", index=False)
 # sent mail
 from mail import send_mail, get_email_recipients
 
@@ -983,6 +997,6 @@ except Exception as e:
 send_mail(
     subject=f"HM_36_GI Salesman Wise Customer Due",
     bodyText=bodyText,
-    attachment=['HM_36_GI_main_due_report.xlsx', 'HM_36_GI_report_df.xlsx', 'HM_36_GI_report_cc_with_names.xlsx'],
+    attachment=['HM_36_GI_main_due_report.xlsx', 'HM_36_GI_report_df.xlsx', 'HM_36_GI_report_cc_with_names.xlsx', 'HM_36_GI_missing_customers.xlsx'],
     recipient=recipients
 )
