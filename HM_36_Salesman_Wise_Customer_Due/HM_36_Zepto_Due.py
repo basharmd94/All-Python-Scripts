@@ -63,7 +63,7 @@ SELECT
     cacus.xstate,
 
     gd.xprime,
-    gd.xsp,
+    COALESCE(gd.xsp, sp_source.inop_sp) AS xsp,
     prmst.xname   AS salesman_name
 
 FROM gldetail gd
@@ -76,16 +76,27 @@ LEFT JOIN cacus
   ON gd.zid  = cacus.zid
  AND gd.xsub = cacus.xcus
 
+LEFT JOIN (
+    SELECT DISTINCT ON (zid, xvoucher) zid, xvoucher, xsp AS inop_sp
+    FROM gldetail
+    WHERE xaccusage != 'AR'
+      AND xvoucher LIKE 'INOP%'
+      AND xsp IS NOT NULL
+      AND xsp != ''
+    ORDER BY zid, xvoucher, xrow
+) sp_source
+  ON gd.zid = sp_source.zid
+ AND gd.xvoucher = sp_source.xvoucher
+
 LEFT JOIN prmst
-  ON gd.zid = prmst.zid
- AND gd.xsp = prmst.xemp
+  ON gd.zid  = prmst.zid
+ AND COALESCE(gd.xsp, sp_source.inop_sp) = prmst.xemp
 
 WHERE gd.zid = :zid
   AND gh.zid = :zid
   AND gd.xaccusage = 'AR'
   AND gd.xproj = :project
 
-  -- Keep only the voucher types you care about (OB excluded)
   AND (
         gd.xvoucher LIKE 'INOP%'
      OR gd.xvoucher LIKE 'RCT%'
