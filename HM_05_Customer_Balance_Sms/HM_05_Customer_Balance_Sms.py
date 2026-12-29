@@ -1,31 +1,26 @@
 """
-🚀 HM_05_Customer_Balance_SMS.py – Daily Customer Balance Report for SMS
+HM_05_Customer_Balance_SMS.py - Daily Customer Balance Report for SMS
 
-📌 PURPOSE:
+PURPOSE:
     - Fetch customer balance, last payment, and segment by district/mobile.
     - Export to Excel: customer_balance.xlsx, district_customer_balance.xlsx
     - Send via email for SMS processing.
 
-🔧 DATA SOURCES:
+DATA SOURCES:
     - GL: glheader, gldetail
     - Master: cacus (customer)
     - Database: PostgreSQL via DATABASE_URL in project_config.py
 
-📅 SCHEDULE:
+SCHEDULE:
     Runs daily (skips Fridays and holidays from holiday.py)
 
-🏢 INPUT:
+INPUT:
     - ZID_GULSHAN_TRADING from .env
     - Project name: "GULSHAN TRADING"
 
-📧 EMAIL:
+EMAIL:
     - Recipients: get_email_recipients("HM_05_Customer_Balance_SMS")
     - Fallback: ithmbrbd@gmail.com
-
-💡 NOTE:
-    - Exits early on Friday or holiday.
-    - Uses parameterized queries.
-    - Matches HM_02/HM_03 style.
 """
 
 import os
@@ -44,12 +39,12 @@ load_dotenv()
 try:
     ZID = int(os.environ["ZID_GULSHAN_TRADING"])
 except KeyError:
-    raise RuntimeError("❌ Environment variable ZID_GULSHAN_TRADING not found in .env")
+    raise RuntimeError("Environment variable ZID_GULSHAN_TRADING not found in .env")
 except ValueError:
-    raise ValueError("❌ ZID_GULSHAN_TRADING must be a valid integer")
+    raise ValueError("ZID_GULSHAN_TRADING must be a valid integer")
 
 PROJECT_NAME = "GULSHAN TRADING"
-print(f"📌 Processing for: {PROJECT_NAME} (ZID={ZID})")
+print(f"Processing for: {PROJECT_NAME} (ZID={ZID})")
 
 
 # === 2. Add root (E:\) to Python path ===
@@ -86,32 +81,32 @@ def is_today_friday():
 
 # Exit if holiday or Friday
 if is_today_holiday(holiday()):
-    print("📅 Today is a holiday. Exiting.")
+    print("Today is a holiday. Exiting.")
     sys.exit(0)
 
 if is_today_friday():
-    print("📅 Today is Friday. Exiting.")
+    print("Today is Friday. Exiting.")
     sys.exit(0)
 
 
 # === 7. Date Logic ===
-# Use 1 or 2 days ago depending on Friday
 reference_date = datetime.now() - timedelta(days=2 if (datetime.now() - timedelta(days=1)).strftime("%A") == "Friday" else 1)
 TWO_DAYS_AGO = reference_date.strftime("%Y-%m-%d")
 CURRENT_DATE = datetime.now().strftime("%Y-%m-%d")
 
-print(f"📆 Reference date for payment: {TWO_DAYS_AGO}")
-print(f"📆 Current date: {CURRENT_DATE}")
+print(f"Reference date for payment: {TWO_DAYS_AGO}")
+print(f"Current date: {CURRENT_DATE}")
 
 
 # === 8. SQL Query Functions (Parameterized) ===
 def get_balance(zid, till_date):
-    """Fetch customer balance up to given date."""
+    """Fetch customer balance up to given date with xcity."""
     query = """
         SELECT 
             gldetail.xsub AS xcus,
             cacus.xshort,
             cacus.xstate,
+            cacus.xcity,
             cacus.xtaxnum,
             SUM(gldetail.xprime) AS balance
         FROM cacus
@@ -123,7 +118,7 @@ def get_balance(zid, till_date):
           AND gldetail.xproj = %(project)s
           AND gldetail.xvoucher NOT LIKE '%%OB%%'
           AND glheader.xdate <= %(till_date)s
-        GROUP BY gldetail.xsub, cacus.xshort, cacus.xtaxnum, cacus.xstate
+        GROUP BY gldetail.xsub, cacus.xshort, cacus.xtaxnum, cacus.xstate, cacus.xcity
     """
     return pd.read_sql(query, engine, params={
         'zid': zid,
@@ -157,10 +152,10 @@ def get_payment(zid):
 
 
 # === 9. Fetch Data ===
-print("📥 Fetching customer balance...")
+print("Fetching customer balance...")
 df_balance = get_balance(ZID, CURRENT_DATE)
 
-print("📥 Fetching payment history...")
+print("Fetching payment history...")
 df_payment = get_payment(ZID)
 df_payment['last_pay_date'] = pd.to_datetime(df_payment['last_pay_date'])
 
@@ -175,6 +170,22 @@ last_payment = (
 
 # === 11. Merge Balance with Last Payment ===
 df_full = pd.merge(df_balance, last_payment, on='xcus', how='left')
+
+
+# === 11.1 Filter Out Excluded Areas (xcity Exception) ===
+EXCLUDED_AREAS = [
+    "feni", "faridpur", "moulvibazer", "rajbari", "habiganj",
+    "madaripur", "naogaon", "lakshmipur", "magura", "sylhet",
+    "jaypurhat", "bogra", "jaipurhat", "noakhali", "gaibandha", "sariatpur"
+]
+
+# xcity ??????? ????? ??? ????? ????? ????? ???? ????? ?? ??/??? ????? ??????? ???? ?? ??
+df_full['xcity_clean'] = df_full['xcity'].fillna('').astype(str).str.strip().str.lower()
+initial_count = len(df_full)
+
+# ????????? ?????? ????????? ??? ???? ??? ???? ???? ?????
+df_full = df_full[~df_full['xcity_clean'].isin(EXCLUDED_AREAS)].copy()
+print(f"Excluded {initial_count - len(df_full)} customers belonging to excluded areas.")
 
 
 # === 12. Filter: Last Day Payment (TWO_DAYS_AGO) ===
@@ -210,16 +221,16 @@ with pd.ExcelWriter('district_customer_balance.xlsx', engine='openpyxl') as writ
 # === 15. Send Email ===
 try:
     recipients = get_email_recipients(os.path.splitext(os.path.basename(__file__))[0])
-    print(f"📬 Recipients: {recipients}")
+    print(f"Recipients: {recipients}")
 except Exception as e:
-    print(f"⚠️ Failed to get recipients: {e}. Using fallback.")
+    print(f"Failed to get recipients: {e}. Using fallback.")
     recipients = ["ithmbrbd@gmail.com"]
 
 subject = f"HM_05 Customer Balance for SMS -> {PROJECT_NAME}"
 body_text = (
     "Please find attached:\n"
-    "1. customer_balance.xlsx – Customers who paid 2 days ago.\n"
-    "2. district_customer_balance.xlsx – District customers with balance > 500."
+    "1. customer_balance.xlsx - Customers who paid (excluding restricted areas).\n"
+    "2. district_customer_balance.xlsx - District customers with balance > 500 (excluding restricted areas)."
 )
 
 send_mail(
@@ -233,3 +244,4 @@ send_mail(
 
 # === 16. Cleanup ===
 engine.dispose()
+print("Process completed successfully.")
